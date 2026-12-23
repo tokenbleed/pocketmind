@@ -24,6 +24,7 @@ import {modelStore, benchmarkStore, uiStore} from '../../store';
 
 import type {DeviceInfo, Model} from '../../utils/types';
 import {BenchmarkConfig, BenchmarkResult, ModelOrigin} from '../../utils/types';
+import {hasBench} from '../../utils/litertLm';
 
 const DEFAULT_CONFIGS: BenchmarkConfig[] = [
   {pp: 512, tg: 128, pl: 1, nr: 3, label: 'Default'},
@@ -163,6 +164,9 @@ export const BenchmarkScreen: React.FC = observer(() => {
         }
       }, 1000);
 
+      if (!hasBench(modelStore.context)) {
+        throw new Error('Benchmark runs on llama.rn contexts only');
+      }
       const {speedPp: ppAvg, speedTg: tgAvg} = await modelStore.context.bench(
         selectedConfig.pp,
         selectedConfig.tg,

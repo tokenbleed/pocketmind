@@ -28,6 +28,7 @@ import {createStyles} from './styles';
 import {modelStore} from '../../../../store';
 
 import {Model, ChatMessage} from '../../../../utils/types';
+import {hasGetFormattedChat} from '../../../../utils/litertLm';
 
 // JSON Schema to GBNF example
 const JSON_SCHEMA_EXAMPLE = `
@@ -381,6 +382,9 @@ export const TestCompletionScreen: React.FC = observer(() => {
       // Get formatted chat using context's getFormattedChat
       let formattedChat: string | JinjaFormattedChatResult;
 
+      if (!hasGetFormattedChat(modelStore.context)) {
+        throw new Error('Template preview runs on llama.rn contexts only');
+      }
       formattedChat = await modelStore.context.getFormattedChat(
         SAMPLE_CHAT_MESSAGES,
         null, // Use default template
@@ -770,6 +774,9 @@ export const TestCompletionScreen: React.FC = observer(() => {
       for (const testCase of testCases) {
         console.log('testCase', testCase);
         try {
+          if (!hasGetFormattedChat(modelStore.context)) {
+            throw new Error('Template preview runs on llama.rn contexts only');
+          }
           const formattedChat = await modelStore.context.getFormattedChat(
             SAMPLE_CHAT_MESSAGES,
             null,

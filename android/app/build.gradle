@@ -1,7 +1,34 @@
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "org.jetbrains.kotlin.kapt"
+
+// litertlm-android 0.10.0 ships Java 21 class files (version 65), and javac run with
+// --release 17 refuses newer class files on the classpath. React Native's plugin pins
+// every module to Java 17 through finalizeDsl, so this module re-pins itself to Java 21
+// after the plugin (later registrations win). D8 desugars the result for every minSdk,
+// so the runtime is unaffected. The Kotlin plugin stays at the React Native pinned
+// version; the metadata check is skipped because the artifact was built with Kotlin 2.2.x.
 apply plugin: "com.facebook.react"
+
+// React Native's plugin requests a Java 17 toolchain for this module; kapt's javac runs
+// on that JDK and cannot read Java 21 class files. Use the JDK running the build instead.
+kotlin {
+    jvmToolchain(java.lang.Math.max(21, JavaVersion.current().majorVersion.toInteger()))
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    compilerOptions {
+        freeCompilerArgs.add("-Xskip-metadata-version-check")
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+    }
+}
+
+androidComponents {
+    finalizeDsl { ext ->
+        ext.compileOptions.sourceCompatibility = JavaVersion.VERSION_21
+        ext.compileOptions.targetCompatibility = JavaVersion.VERSION_21
+    }
+}
 
 // Add the Google Services plugin dependency
 apply from: "../../node_modules/react-native-config/android/dotenv.gradle"
@@ -224,6 +251,11 @@ dependencies {
     // Storage Access Bridge: DocumentFile for user-granted tree URIs (SafFsModule)
     implementation "androidx.documentfile:documentfile:1.0.1"
     implementation "org.nanohttpd:nanohttpd:2.3.1"
+
+    // LiteRT-LM engine for .litertlm models on the Tensor G5 NPU (LitertLmModule).
+    // The NPU dispatch plugin libLiteRtDispatch_GoogleTensor.so lives in
+    // src/main/jniLibs/arm64-v8a and must stay ABI-matched to this artifact.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.10.0")
 
     // Chrome Custom Tabs for the in-app PalsHub checkout (AuthSessionModule)
     implementation "androidx.browser:browser:1.8.0"

@@ -1,5 +1,6 @@
 import {LlamaContext} from 'llama.rn';
 
+import {LitertLmContext} from '../utils/litertLm';
 import {streamChatCompletion} from './openai';
 import {
   ApiCompletionParams,
@@ -78,6 +79,45 @@ export class LocalCompletionEngine implements CompletionEngine {
 
   async stopCompletion(): Promise<void> {
     await this.context.stopCompletion();
+  }
+}
+
+/**
+ * `.litertlm` models on the LiteRT-LM runtime (Tensor G5 NPU when available).
+ * The runtime owns the chat template and the KV cache, so the engine forwards the
+ * newest user message and the system instruction only.
+ */
+export class LitertLmCompletionEngine implements CompletionEngine {
+  constructor(private context: LitertLmContext) {}
+
+  async completion(
+    params: ApiCompletionParams,
+    callback?: (data: CompletionStreamData) => void,
+  ): Promise<CompletionResult> {
+    const result = await this.context.completion(
+      params,
+      callback
+        ? data => {
+            callback({token: data.token});
+          }
+        : undefined,
+    );
+    return {
+      text: result.text,
+      content: result.content,
+      timings: result.timings,
+      tokens_predicted: result.tokens_predicted,
+      stopped_eos: result.stopped_eos,
+      interrupted: result.interrupted,
+    };
+  }
+
+  async stopCompletion(): Promise<void> {
+    await this.context.stopCompletion();
+  }
+
+  async release(): Promise<void> {
+    await this.context.release();
   }
 }
 

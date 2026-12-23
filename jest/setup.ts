@@ -152,6 +152,36 @@ jest.mock('../src/specs/NativeSttRecorder', () => ({
   },
 }));
 
+// Mock NativeLitertLm TurboModule (LiteRT-LM engine for .litertlm models)
+jest.mock('../src/specs/NativeLitertLm', () => ({
+  __esModule: true,
+  default: {
+    addListener: jest.fn(),
+    removeListeners: jest.fn(),
+    probe: jest.fn(() =>
+      Promise.resolve({
+        path: '/models/test.litertlm',
+        backend: 'cpu',
+        npuAvailable: false,
+        nativeLibraryDir: '/app/lib/arm64',
+        reason: 'not available in tests',
+      }),
+    ),
+    load: jest.fn(() =>
+      Promise.resolve({
+        handle: 1,
+        info: {path: '/models/test.litertlm', backend: 'cpu', npuAvailable: false, nativeLibraryDir: '/app/lib/arm64'},
+      }),
+    ),
+    generate: jest.fn(() =>
+      Promise.resolve({text: 'ok', tokensGenerated: 1, elapsedMs: 10, stopped: true}),
+    ),
+    reset: jest.fn(() => Promise.resolve(null)),
+    cancel: jest.fn(),
+    release: jest.fn(),
+  },
+}));
+
 jest.mock('react-native-safe-area-context', () => {
   const inset = {top: 0, right: 0, bottom: 0, left: 0};
   return {

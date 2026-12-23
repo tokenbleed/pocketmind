@@ -14,6 +14,7 @@ import com.facebook.react.soloader.OpenSourceMergedSoMapping
 import com.facebook.soloader.SoLoader
 import io.github.tokenbleed.pocketmind.KeepAwakePackage
 import io.github.tokenbleed.pocketmind.HardwareInfoPackage
+import io.github.tokenbleed.pocketmind.LitertLmPackage
 import io.github.tokenbleed.pocketmind.StorefrontPackage
 import io.github.tokenbleed.pocketmind.AuthSessionPackage
 import io.github.tokenbleed.pocketmind.ExternalContentLinkPackage
@@ -33,6 +34,7 @@ class MainApplication : Application(), ReactApplication {
               // add(MyReactNativePackage())
               add(KeepAwakePackage())
               add(HardwareInfoPackage())
+              add(LitertLmPackage())
               add(StorefrontPackage())
               add(AuthSessionPackage())
               add(ExternalContentLinkPackage())

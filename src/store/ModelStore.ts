@@ -9,6 +9,12 @@ import {computed, makeAutoObservable, runInAction, toJS} from 'mobx';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {ContextParams, LlamaContext, initLlama} from 'llama.rn';
 import {
+  LitertLmContext,
+  initLitertLm,
+  hasReleaseMultimodal,
+  probeLitertLm,
+} from '../utils/litertLm';
+import {
   CompletionParams,
   CompletionEngine,
   toApiCompletionParams,
@@ -16,6 +22,7 @@ import {
 
 import {fetchModelFilesDetails} from '../api/hf';
 import {
+  LitertLmCompletionEngine,
   LocalCompletionEngine,
   OpenAICompletionEngine,
 } from '../api/completionEngines';
@@ -89,8 +96,9 @@ import {chatSessionRepository} from '../repositories/ChatSessionRepository';
 import {hasEnoughMemory} from '../hooks/useMemoryCheck';
 import {
   isHighEndDevice,
-  getRecommendedThreadCount,
-  getCpuCoreCount,
+  getCpuInfo,
+  legacyThreadCount,
+  resolveThreadDefault,
 } from '../utils/deviceCapabilities';
 import {detectThinkingCapability} from '../utils/thinkingCapabilityDetection';
 import {ReasoningCapability} from '../utils/reasoningCapability';
@@ -154,9 +162,14 @@ function createRemoteModel(params: {
 const pairedDraftModel = (config?: DraftConfig): Model | undefined =>
   config?.mode === 'paired' ? config.draftModel : undefined;
 
+export const THREAD_DEFAULT_VERSION = 2;
+
 class ModelStore {
   models: Model[] = [];
   version: number | undefined = undefined; // Persisted version
+  // The default thread rule n_threads was last reconciled with; undefined
+  // before the fast-core rule.
+  threadDefaultVersion: number | undefined = undefined;
   deviceTier: Tier | null = null; // resolved device classification
   rulesVersion: string | null = null; // provenance of the preset list
 
@@ -187,7 +200,7 @@ class ModelStore {
   // Track initialization settings for the active context
   activeContextSettings: ContextInitParams | undefined = undefined;
 
-  context: LlamaContext | undefined = undefined;
+  context: LlamaContext | LitertLmContext | undefined = undefined;
 
   engine: CompletionEngine | undefined = undefined;
 
@@ -256,6 +269,7 @@ class ModelStore {
       properties: [
         'models',
         'version',
+        'threadDefaultVersion',
         'deviceTier',
         'rulesVersion',
         'useAutoRelease',
@@ -324,24 +338,39 @@ class ModelStore {
 
   private async initializeThreadCount() {
     try {
-      const cores = await getCpuCoreCount();
+      const cpuInfo = await getCpuInfo();
       runInAction(() => {
+        const cores = cpuInfo?.cores || 4;
         this.max_threads = cores;
-      });
-
-      // Only set recommended thread count on first launch.
-      // After hydration, this.version is set if the store was previously persisted.
-      // On fresh install, this.version is undefined (default).
-      const isFirstLaunch = this.version === undefined;
-      if (isFirstLaunch) {
-        const threads = await getRecommendedThreadCount();
-        runInAction(() => {
+        if (this.threadDefaultVersion === THREAD_DEFAULT_VERSION) {
+          return;
+        }
+        // An install still on the previous default is treated as untouched
+        // and moves once to the fast-core rule; any other value is the user's.
+        const isFreshInstall =
+          this.version === undefined && this.threadDefaultVersion === undefined;
+        if (!isFreshInstall && !cpuInfo) {
+          return;
+        }
+        const {threads, settled} = resolveThreadDefault(
+          cores,
+          cpuInfo?.cpuMaxFreqsKhz,
+          cpuInfo?.cpuCapacities,
+          Platform.OS,
+        );
+        if (
+          isFreshInstall ||
+          this.contextInitParams.n_threads === legacyThreadCount(cores)
+        ) {
           this.contextInitParams = {
             ...this.contextInitParams,
             n_threads: threads,
           };
-        });
-      }
+        }
+        if (cpuInfo && settled) {
+          this.threadDefaultVersion = THREAD_DEFAULT_VERSION;
+        }
+      });
     } catch (error) {
       console.error('Failed to initialize thread count:', error);
       runInAction(() => {
@@ -2266,6 +2295,38 @@ class ModelStore {
   };
 
   /**
+   * `.litertlm` bundles run on the LiteRT-LM runtime. The NPU (Tensor G5 Tachyon
+   * service) is requested first; the native probe reports the backend actually in
+   * use so the UI can say when it fell back to CPU.
+   */
+  private async initLitertLmContext(
+    model: Model,
+    filePath: string,
+  ): Promise<LitertLmContext> {
+    const info = await probeLitertLm(filePath, 'npu');
+    if (!info.npuAvailable && info.reason) {
+      console.warn(`[ModelStore] LiteRT-LM NPU unavailable: ${info.reason}`);
+    }
+
+    const t0 = Date.now();
+    const ctx = await initLitertLm(
+      {modelPath: filePath, backend: info.backend},
+      model.size ?? 0,
+    );
+    console.log('init time: ', Date.now() - t0);
+
+    runInAction(() => {
+      this.context = ctx;
+      this.engine = new LitertLmCompletionEngine(ctx);
+      this.activeRemoteBinding = undefined;
+      this.activeContextSettings = undefined;
+      this.setActiveModel(model.id);
+      this.pendingModelId = null;
+    });
+    return ctx;
+  }
+
+  /**
    * Proceed with the actual model initialization after device capability checks
    */
   private async proceedWithInitialization(
@@ -2274,10 +2335,14 @@ class ModelStore {
     isMultimodalInit: boolean = false,
     projectionModel?: Model,
     draftConfig?: DraftConfig,
-  ): Promise<LlamaContext> {
+  ): Promise<LlamaContext | LitertLmContext> {
     const filePath = await this.getModelFullPath(model);
     if (!filePath) {
       throw new Error('Model path is undefined');
+    }
+
+    if (filePath.toLowerCase().endsWith('.litertlm')) {
+      return this.initLitertLmContext(model, filePath);
     }
 
     runInAction(() => {
@@ -2494,7 +2559,9 @@ class ModelStore {
       if (this.isMultimodalActive) {
         console.log('Releasing multimodal context first');
         try {
-          await this.context.releaseMultimodal();
+          if (hasReleaseMultimodal(this.context)) {
+            await this.context.releaseMultimodal();
+          }
           // Immediately clear multimodal state after successful release
           runInAction(() => {
             this.isMultimodalActive = false;

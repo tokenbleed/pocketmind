@@ -66,6 +66,7 @@ import {
   type AgentEvent,
   type AgentUiState,
 } from '../services/agent';
+import {hasGetFormattedChat} from '../utils/litertLm';
 // Helper function to prepare completion parameters using OpenAI-compatible
 // messages API. Creates the empty `assistant_turn` row up-front so the
 // active-vs-persisted predicate sees the right "last message" before the
@@ -833,7 +834,7 @@ export const useChatSession = (
     // non-null assertion below throws TypeError on every server-mode
     // turn (caught + warned, but noisy).
     const localContext = modelStore.context;
-    if (localContext) {
+    if (localContext && hasGetFormattedChat(localContext)) {
       try {
         triggerMarkers = await triggerCacheRef.current.getMarkers(
           String(localContext.id),

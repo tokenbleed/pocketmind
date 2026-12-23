@@ -4,3 +4,11 @@ extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autoli
 rootProject.name = 'PocketMind'
 include ':app'
 includeBuild('../node_modules/@react-native/gradle-plugin')
+
+// Gradle 9 removed the deprecated org.gradle.util.VersionNumber alias; some autolinked
+// libraries (onnxruntime-react-native) still reference it. Expose the internal class
+// under the old name before each project's build script evaluates.
+gradle.beforeProject { project ->
+  project.ext.VersionNumber = org.gradle.util.internal.VersionNumber
+}
+

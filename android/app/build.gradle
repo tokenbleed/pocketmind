@@ -113,12 +113,25 @@ android {
         applicationId "io.github.tokenbleed.pocketmind"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 149
-        versionName "1.19.0"
+        versionCode 150
+        versionName "1.20.0"
         ndk {
-            abiFilters "arm64-v8a", "x86_64"
+            // Honour the React Native architecture property so a device-only build can
+            // skip x86_64 with -PreactNativeArchitectures=arm64-v8a (halves the native work).
+            def archs = (project.findProperty("reactNativeArchitectures") ?: "arm64-v8a,x86_64")
+            abiFilters(*(archs.split(",") as List<String>))
         }
     }
+    packaging {
+        // LiteRT-LM's NPU path scans nativeLibraryDir for libLiteRtDispatch_*.so at load
+        // time (litert_dispatch.cc). With AGP's default (stored, uncompressed libs inside
+        // the APK) there is no such directory and the NPU falls back with
+        // "No dispatch library found". Extract the libs at install instead, as Box does.
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     externalNativeBuild {
         cmake {
             // Replace RN's auto-injected default-app-setup CMakeLists so
@@ -156,6 +169,11 @@ android {
             buildConfigField "boolean", "USE_DEV_SUPPORT", "true"
         }
         release {
+            // Device-test builds: -PdebuggableRelease=true keeps the optimised, bundled
+            // release variant but marks it debuggable, so run-as and wrap.* work.
+            if (project.findProperty("debuggableRelease") == "true") {
+                debuggable true
+            }
             // Caution! In production, you need to generate your own keystore file.
             // see https://reactnative.dev/docs/signed-apk-android.
             // Only use release signing config if credentials are available, otherwise use debug

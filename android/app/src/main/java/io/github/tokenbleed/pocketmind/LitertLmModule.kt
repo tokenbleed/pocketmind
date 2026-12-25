@@ -65,8 +65,6 @@ class LitertLmModule(reactContext: ReactApplicationContext) :
         "not a $LITERTLM_EXT bundle"
       !File(modelPath).isFile ->
         "model file not found"
-      !File(libDir, DISPATCH_LIB).isFile ->
-        "$DISPATCH_LIB missing from the APK"
       Build.SUPPORTED_64_BIT_ABIS.none { it == "arm64-v8a" } ->
         "device has no arm64-v8a ABI"
       else -> null
@@ -107,7 +105,7 @@ class LitertLmModule(reactContext: ReactApplicationContext) :
     val wantNpu = options.getString("backend") == BACKEND_NPU
     val backend: Backend =
       when {
-        wantNpu && File(libDir, DISPATCH_LIB).isFile -> Backend.NPU(libDir)
+        wantNpu -> Backend.NPU(libDir)
         options.getString("backend") == BACKEND_GPU -> Backend.GPU()
         else -> Backend.CPU()
       }
@@ -128,7 +126,9 @@ class LitertLmModule(reactContext: ReactApplicationContext) :
               modelPath = modelPath,
               backend = backend,
               visionBackend = backend,
-              audioBackend = backend,
+              // The audio executor only supports CPU, GPU and GPU_ARTISAN; passing the
+              // NPU here fails at initialize() with INVALID_ARGUMENT (same rule Box follows).
+              audioBackend = if (backend is Backend.NPU) Backend.CPU() else backend,
               maxNumTokens = maxNumTokens,
               cacheDir = cacheDir,
             )
@@ -410,7 +410,6 @@ class LitertLmModule(reactContext: ReactApplicationContext) :
     private const val TAG = "LitertLm"
     const val EVENT_TOKEN = "LitertLmToken"
     private const val LITERTLM_EXT = ".litertlm"
-    private const val DISPATCH_LIB = "libLiteRtDispatch_GoogleTensor.so"
     private const val BACKEND_NPU = "npu"
     private const val BACKEND_GPU = "gpu"
     private const val BACKEND_CPU = "cpu"
